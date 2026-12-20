@@ -78,3 +78,11 @@ export function formatReleaseDate(date: string): string {
 export function nowMs(): number {
   return Date.now();
 }
+
+export function formatWeekday(iso: string): string {
+  return new Intl.DateTimeFormat("en-NG", { timeZone: TZ, weekday: "long" }).format(new Date(iso));
+}
+
+export function formatDayMonth(iso: string): string {
+  return new Intl.DateTimeFormat("en-NG", { timeZone: TZ, day: "numeric", month: "long" }).format(new Date(iso));
+}
