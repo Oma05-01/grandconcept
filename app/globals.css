@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f5f4f8;
+  --color-card: #ffffff;
+  --color-ink: #1d1426;
+  --color-muted: #6b6276;
+  --color-line: #e2dde8;
+  --color-magenta: #b0186e;
+  --color-magenta-dark: #8c1157;
+  --color-blue: #2b4fa8;
+  --color-hall: #170f1e;
+  --color-hall-2: #241a2d;
+  --color-seat: #d9d2e2;
+  --color-sold: #43384c;
+
+  --font-display: "Big Shoulders Variable", "Arial Narrow", sans-serif;
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 2px;
+}
+
+.hall :focus-visible {
+  outline-color: #f3a6d1;
+}
+
+/* Ticket stub: notched sides like a torn cinema ticket */
+.stub {
+  --notch: 7px;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+
+.perforation {
+  background-image: radial-gradient(circle, var(--color-line) 1.5px, transparent 2px);
+  background-size: 10px 4px;
+  background-repeat: repeat-x;
+  background-position: center;
+}
+
+.screen-glow {
+  background: radial-gradient(ellipse at 50% 0%, rgba(214, 120, 190, 0.35), transparent 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
