@@ -1,13 +1,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { HOLD_MINUTES, makeRef } from "../format";
-import type { Booking, Film, Screen, Showtime, Store } from "../types";
+import type { Booking, Film, HoldResult, Screen, Showtime, ShowtimeStats, Store } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 let client: SupabaseClient | null = null;
 function db(): SupabaseClient {
   if (!client) {
-    client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    // Accept the Data API link too (…supabase.co/rest/v1/): the client wants just the project URL.
+    const url = process.env.SUPABASE_URL!.trim().replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "");
+    client = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!.trim(), {
       auth: { persistSession: false },
     });
   }
@@ -22,7 +24,7 @@ const toScreen = (r: any): Screen => ({ id: r.id, name: r.name, rows: r.rows, se
 const toShowtime = (r: any): Showtime => ({ id: r.id, filmId: r.film_id, screenId: r.screen_id, startsAt: r.starts_at, price: r.price });
 const toBooking = (r: any): Booking => ({
   id: r.id, ref: r.ref, showtimeId: r.showtime_id, seats: r.seats, customerName: r.customer_name, customerEmail: r.customer_email,
-  customerPhone: r.customer_phone, amount: r.amount, status: r.status, expiresAt: r.expires_at, paymentRef: r.payment_ref,
+  customerPhone: r.customer_phone, amount: r.amount, status: r.status, source: r.source ?? "online", expiresAt: r.expires_at, paymentRef: r.payment_ref,
   checkedInAt: r.checked_in_at, createdAt: r.created_at,
 });
 
@@ -31,6 +33,20 @@ function check(res: { data: any; error: any }): any {
   return res.data ?? null;
 }
 const rowsOf = (res: { data: any; error: any }): any[] => check(res) ?? [];
+
+function seatResult(data: any, error: any): HoldResult {
+  if (error) {
+    const msg = error.message ?? "";
+    if (msg.includes("SEATS_TAKEN")) {
+      const list = msg.split("SEATS_TAKEN:")[1]?.trim();
+      return { ok: false, error: "Some seats were just taken.", takenSeats: list ? list.split(",") : [] };
+    }
+    if (msg.includes("SHOWTIME_STARTED")) return { ok: false, error: "This showtime has already started." };
+    if (msg.includes("SHOWTIME_NOT_FOUND")) return { ok: false, error: "Showtime not found." };
+    throw new Error(msg);
+  }
+  return { ok: true, booking: toBooking(data) };
+}
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
@@ -78,17 +94,7 @@ export const supabaseStore: Store = {
       p_phone: input.customerPhone,
       p_hold_minutes: HOLD_MINUTES,
     });
-    if (error) {
-      const msg = error.message ?? "";
-      if (msg.includes("SEATS_TAKEN")) {
-        const list = msg.split("SEATS_TAKEN:")[1]?.trim();
-        return { ok: false, error: "Some seats were just taken.", takenSeats: list ? list.split(",") : [] };
-      }
-      if (msg.includes("SHOWTIME_STARTED")) return { ok: false, error: "This showtime has already started." };
-      if (msg.includes("SHOWTIME_NOT_FOUND")) return { ok: false, error: "Showtime not found." };
-      throw new Error(msg);
-    }
-    return { ok: true, booking: toBooking(data) };
+    return seatResult(data, error);
   },
   async getBookingByRef(ref) {
     const r = check(await db().from("bookings").select("*").eq("ref", ref).maybeSingle());
@@ -101,5 +107,100 @@ export const supabaseStore: Store = {
     const { data, error } = await db().rpc("mark_booking_paid", { p_ref: ref, p_payment_ref: paymentRef });
     if (error) throw new Error(error.message);
     return data ? toBooking(data) : null;
+  },
+
+  // ---- staff ----
+  async listScreens() {
+    return rowsOf(await db().from("screens").select("*").order("name")).map(toScreen);
+  },
+  async listShowtimeStats(fromIso, toIso) {
+    const sts = rowsOf(
+      await db().from("showtimes").select("*, films(*), screens(*)").gte("starts_at", fromIso).lt("starts_at", toIso).order("starts_at"),
+    );
+    if (!sts.length) return [];
+    const bookings = rowsOf(
+      await db()
+        .from("bookings")
+        .select("showtime_id, seats, status, source, expires_at, checked_in_at")
+        .in("showtime_id", sts.map((r) => r.id))
+        .in("status", ["paid", "held"]),
+    );
+    const now = Date.now();
+    return sts.map((r): ShowtimeStats => {
+      const screen = toScreen(r.screens);
+      const stats = { capacity: screen.rows.length * screen.seatsPerRow, soldOnline: 0, soldBoxOffice: 0, held: 0, checkedIn: 0 };
+      for (const b of bookings) {
+        if (b.showtime_id !== r.id) continue;
+        const n = b.seats.length;
+        if (b.status === "held") {
+          if (Date.parse(b.expires_at) > now) stats.held += n;
+          continue;
+        }
+        if (b.source === "box_office") stats.soldBoxOffice += n;
+        else stats.soldOnline += n;
+        if (b.checked_in_at) stats.checkedIn += n;
+      }
+      return { ...toShowtime(r), film: toFilm(r.films), screen, ...stats };
+    });
+  },
+  async listBookingsForShowtime(showtimeId) {
+    if (!isUuid(showtimeId)) return [];
+    const now = Date.now();
+    return rowsOf(await db().from("bookings").select("*").eq("showtime_id", showtimeId).order("created_at", { ascending: false }))
+      .map(toBooking)
+      .map((b) => (b.status === "held" && Date.parse(b.expiresAt) < now ? { ...b, status: "expired" as const } : b));
+  },
+  async sellAtBoxOffice(showtimeId, seats) {
+    const { data, error } = await db().rpc("sell_box_office", {
+      p_showtime_id: showtimeId,
+      p_seats: seats,
+      p_ref: `BO-${makeRef().slice(3)}`,
+    });
+    return seatResult(data, error);
+  },
+  async checkIn(ref) {
+    // One UPDATE with conditions, so two scanners can't both admit the same ticket.
+    const { data, error } = await db()
+      .from("bookings")
+      .update({ checked_in_at: new Date().toISOString() })
+      .eq("ref", ref)
+      .eq("status", "paid")
+      .is("checked_in_at", null)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data) return { booking: toBooking(data), admitted: true };
+    return { booking: await this.getBookingByRef(ref), admitted: false };
+  },
+  async createShowtime({ filmId, screenId, startsAt, price }) {
+    const r = check(
+      await db().from("showtimes").insert({ film_id: filmId, screen_id: screenId, starts_at: startsAt, price }).select("*").single(),
+    );
+    return toShowtime(r);
+  },
+  async deleteShowtime(id) {
+    if (!isUuid(id)) return { ok: false, error: "Showtime not found." };
+    const { count, error } = await db()
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("showtime_id", id)
+      .in("status", ["paid", "held"]);
+    if (error) throw new Error(error.message);
+    if (count) return { ok: false, error: "Tickets have been sold for this showing, so it can't be deleted." };
+    check(await db().from("showtimes").delete().eq("id", id));
+    return { ok: true };
+  },
+  async createFilm(f) {
+    const { error } = await db().from("films").insert({
+      slug: f.slug, title: f.title, genre: f.genre, synopsis: f.synopsis, rating: f.rating, runtime_mins: f.runtimeMins,
+      poster_url: f.posterUrl, trailer_url: f.trailerUrl, status: f.status, release_date: f.releaseDate,
+    });
+    if (error?.code === "23505") return { ok: false, error: "A film with that name already exists." };
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  },
+  async setFilmStatus(id, status) {
+    if (!isUuid(id)) return;
+    check(await db().from("films").update({ status }).eq("id", id));
   },
 };

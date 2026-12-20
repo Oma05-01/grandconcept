@@ -31,6 +31,7 @@ export interface Showtime {
 }
 
 export type BookingStatus = "held" | "paid" | "expired" | "cancelled";
+export type BookingSource = "online" | "box_office";
 
 export interface Booking {
   id: string;
@@ -42,6 +43,7 @@ export interface Booking {
   customerPhone: string;
   amount: number; // naira
   status: BookingStatus;
+  source: BookingSource;
   expiresAt: string;
   paymentRef: string | null;
   checkedInAt: string | null;
@@ -76,4 +78,31 @@ export interface Store {
   holdSeats(input: HoldInput): Promise<HoldResult>;
   getBookingByRef(ref: string): Promise<Booking | null>;
   markPaid(ref: string, paymentRef: string): Promise<Booking | null>;
+
+  // ---- staff ----
+  listScreens(): Promise<Screen[]>;
+  listShowtimeStats(fromIso: string, toIso: string): Promise<ShowtimeStats[]>;
+  listBookingsForShowtime(showtimeId: string): Promise<Booking[]>;
+  sellAtBoxOffice(showtimeId: string, seats: string[]): Promise<HoldResult>;
+  /** Marks a paid booking as admitted. Returns the booking as it was before, so callers can tell first use from reuse. */
+  checkIn(ref: string): Promise<{ booking: Booking | null; admitted: boolean }>;
+  createShowtime(input: { filmId: string; screenId: string; startsAt: string; price: number }): Promise<Showtime>;
+  /** Deletes a showtime only if nobody has bought or held a seat for it. */
+  deleteShowtime(id: string): Promise<{ ok: boolean; error?: string }>;
+  createFilm(input: Omit<Film, "id">): Promise<{ ok: boolean; error?: string }>;
+  setFilmStatus(id: string, status: FilmStatus): Promise<void>;
 }
+
+export interface ShowtimeStats extends ShowtimeWithFilm {
+  capacity: number;
+  soldOnline: number;
+  soldBoxOffice: number;
+  held: number;
+  checkedIn: number; // seats on admitted tickets
+}
+
+export type CheckinResult = {
+  result: "admitted" | "already_used" | "wrong_time" | "invalid";
+  message: string;
+  ticket?: { ref: string; film: string; when: string; screen: string; seats: string[]; name: string; checkedInAt: string | null };
+};

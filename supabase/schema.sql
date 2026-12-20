@@ -146,3 +146,26 @@ begin
   return v_booking;
 end;
 $$;
+
+-- Permissions. Only the server (service_role) may touch these tables and functions.
+-- This works whether or not "Grant API access to new tables automatically" was ticked.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant usage on schema public to service_role;
+    grant select, insert, update, delete on films, screens, showtimes, bookings, booking_seats to service_role;
+    grant execute on function release_expired_holds(), hold_seats(uuid, text[], text, text, text, text, int),
+      mark_booking_paid(text, text) to service_role;
+  end if;
+end $$;
+
+revoke execute on function release_expired_holds(), hold_seats(uuid, text[], text, text, text, text, int),
+  mark_booking_paid(text, text) from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on films, screens, showtimes, bookings, booking_seats from anon, authenticated;
+    revoke execute on function release_expired_holds(), hold_seats(uuid, text[], text, text, text, text, int),
+      mark_booking_paid(text, text) from anon, authenticated;
+  end if;
+end $$;

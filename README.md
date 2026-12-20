@@ -20,14 +20,14 @@ the Pay button confirms bookings without charging anything.
 
 1. Create a free project at supabase.com.
 2. Go to **SQL Editor > New query**, paste `supabase/schema.sql`, and click Run.
-3. New query again: paste `supabase/seed.sql`, and click Run. This adds the films, 4 screens,
+3. New query again: paste `supabase/002_staff.sql`, and click Run (box-office sales).
+4. New query again: paste `supabase/seed.sql`, and click Run. This adds the films, 4 screens,
    14 days of showtimes and some simulated box-office sales.
-4. Copy `.env.example` to `.env.local`. From **Project Settings > API**, fill in
+5. Copy `.env.example` to `.env.local`. From **Project Settings > API**, fill in
    `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-5. Restart `npm run dev`.
+6. Restart `npm run dev`.
 
-Showtimes in the seed only run 14 days ahead. Run the showtimes part of `seed.sql` again
-to extend them until the admin page is built.
+Seeded showtimes run 14 days ahead. Add more from the staff Schedule page.
 
 ## 3. Turn on Flutterwave test payments
 
@@ -54,6 +54,28 @@ so connect Supabase before deploying.
 
 The site is set to `noindex` and shows a "concept preview" strip on every page.
 
+## Staff area
+
+Go to `/staff` and sign in with `STAFF_PASSWORD` (locally: `staff-demo` if unset).
+
+- **Showings**: each day's showings with seats sold online, at the box office, held during
+  checkout, and how many people have been admitted. Open a showing to see its seat map
+  and every ticket.
+- **Box-office sales**: on a showing's seat map, tap free seats and record a walk-in sale.
+  It uses the same seat lock as the website, so the two can never sell the same seat.
+- **Check in**: scan the QR code with the phone camera, or type the booking reference.
+  Green means admit; red means already used or not valid; amber means the ticket is for
+  another showing (with an "Admit anyway" button). A ticket can only be admitted once,
+  even with two scanners at the door.
+- **Schedule**: add showings (optionally repeated for 7 or 14 days). Times that overlap another
+  film on the same screen are skipped. Showings with no sales can be deleted.
+- **Films**: add films and move them between Now showing and Coming soon.
+
+Phones only allow the camera on https sites, so test the scanner on the deployed Vercel
+site (or on `localhost` with a laptop webcam). Typing the reference works everywhere.
+
+The staff session lasts 12 hours. Changing `STAFF_PASSWORD` signs every device out.
+
 ## How booking works
 
 - Picking seats and entering contact details **holds** the seats for 10 minutes.
@@ -74,12 +96,13 @@ The site is set to `noindex` and shows a "concept preview" strip on every page.
 | `app/book/[showtimeId]` | Seat map |
 | `app/checkout/[ref]` | Order summary, hold countdown, payment |
 | `app/ticket/[ref]` | QR ticket |
-| `app/api/...` | Seat holds, payment verification, Flutterwave webhook |
+| `app/staff/...` | Staff area: showings, check-in scanner, schedule, films |
+| `app/api/...` | Seat holds, payment verification, Flutterwave webhook, staff actions |
 | `lib/store` | Data layer: Supabase, or in-memory for demo mode |
 | `supabase/` | Database schema and demo data |
 
 ## Next up
 
-- Staff admin: add films and showtimes, see seats sold per showing
-- Door check-in page: scan the QR code and mark the ticket used
 - Email the ticket after payment
+- Separate staff accounts (who sold or admitted what), instead of one shared password
+- Edit films and posters from the staff area
