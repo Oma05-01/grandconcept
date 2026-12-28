@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { sendTicketEmailOnce } from "@/lib/email";
 import { flutterwaveConfigured } from "@/lib/flutterwave";
 import { store } from "@/lib/store";
 
@@ -9,5 +11,6 @@ export async function POST(req: Request) {
   if (!booking) return Response.json({ error: "Booking not found." }, { status: 404 });
   if (booking.status === "expired") return Response.json({ error: "Your seat hold ran out. Choose your seats again." }, { status: 410 });
   const updated = await store.markPaid(booking.ref, `DEMO-${Date.now()}`);
+  if (updated?.status === "paid") after(() => sendTicketEmailOnce(updated));
   return Response.json({ status: updated?.status ?? "unknown" });
 }

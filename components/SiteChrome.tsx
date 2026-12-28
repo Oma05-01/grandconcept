@@ -72,6 +72,10 @@ export function Footer() {
             <span aria-hidden>/</span>{" "}
             <a href="https://twitter.com/GrandCinemasNG" className="hover:text-ink">X</a>
           </p>
+          <p className="mt-2">
+            <Link href="/terms" className="hover:text-ink">Ticket terms</Link> <span aria-hidden>/</span>{" "}
+            <Link href="/privacy" className="hover:text-ink">Privacy</Link>
+          </p>
           <p className="mt-2">© {new Date().getFullYear()} Grand Cinemas</p>
         </div>
       </div>

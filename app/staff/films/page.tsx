@@ -45,6 +45,7 @@ export default async function FilmsPage({ searchParams }: PageProps<"/staff/film
                           {[f.genre, runtime(f.runtimeMins), f.rating, f.releaseDate && f.status === "coming_soon" ? `opens ${formatReleaseDate(f.releaseDate)}` : ""].filter(Boolean).join(", ")}
                         </span>
                       </span>
+                      <a href={`/staff/films/${f.id}`} className="whitespace-nowrap rounded-md px-3 py-2 text-sm text-muted hover:bg-ink/5 hover:text-ink">Edit</a>
                       <form action="/api/staff/films/status" method="post">
                         <input type="hidden" name="id" value={f.id} />
                         <input type="hidden" name="status" value={g.move} />

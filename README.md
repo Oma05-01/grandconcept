@@ -25,7 +25,9 @@ the Pay button confirms bookings without charging anything.
    14 days of showtimes and some simulated box-office sales.
 5. Copy `.env.example` to `.env.local`. From **Project Settings > API**, fill in
    `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-6. Restart `npm run dev`.
+7. Restart `npm run dev`.
+
+Already set up? Just run `003_refunds_fees_email.sql` once. It's safe to run again.
 
 Seeded showtimes run 14 days ahead. Add more from the staff Schedule page.
 
@@ -69,12 +71,37 @@ Go to `/staff` and sign in with `STAFF_PASSWORD` (locally: `staff-demo` if unset
   even with two scanners at the door.
 - **Schedule**: add showings (optionally repeated for 7 or 14 days). Times that overlap another
   film on the same screen are skipped. Showings with no sales can be deleted.
-- **Films**: add films and move them between Now showing and Coming soon.
+- **Films**: add and edit films, and move them between Now showing and Coming soon.
+- **Bookings**: find any booking by name, phone, email or reference, for customers who call or lose their ticket.
+- **Refunds**: refund an online booking from its showing page or from Bookings. The money goes back through
+  Flutterwave (out of the cinema's Flutterwave balance; it can take several working days to reach the customer)
+  and the seats go back on sale. Box-office sales can be cancelled the same way.
+- **Door list**: on any showing, "Print door list" gives a paper list of online bookings, the backup if the
+  internet drops at the door.
+- **Reports**: ticket sales by film and by day for any date range, with a CSV download for Excel or Google Sheets.
 
 Phones only allow the camera on https sites, so test the scanner on the deployed Vercel
 site (or on `localhost` with a laptop webcam). Typing the reference works everywhere.
 
 The staff session lasts 12 hours. Changing `STAFF_PASSWORD` signs every device out.
+
+## Booking fee
+
+Set `BOOKING_FEE_PERCENT` (for example `2.2`) and/or `BOOKING_FEE_FLAT` (naira per booking). The fee shows on the seat
+map total and as its own line at checkout, and is included in what Flutterwave charges. With neither set, there's no fee.
+
+## Ticket email
+
+1. Create a free account at resend.com and verify a domain you own (it gives you DNS records to add).
+2. Set `RESEND_API_KEY` and `EMAIL_FROM` (for example `Grand Cinemas <tickets@yourdomain.com>`).
+
+After payment, the customer gets an email with the showing, seats, a link to their ticket and the QR code attached.
+It's sent once, even though both the checkout page and the Flutterwave webhook confirm the payment.
+
+## Privacy and terms
+
+`/privacy` and `/terms` are drafts for the cinema to review with their lawyer. Text in [brackets] needs their decision
+(refund policy, data retention period, providers).
 
 ## How booking works
 
@@ -101,8 +128,9 @@ The staff session lasts 12 hours. Changing `STAFF_PASSWORD` signs every device o
 | `lib/store` | Data layer: Supabase, or in-memory for demo mode |
 | `supabase/` | Database schema and demo data |
 
-## Next up
+## Next up (needs the cinema's input)
 
-- Email the ticket after payment
-- Separate staff accounts (who sold or admitted what), instead of one shared password
-- Edit films and posters from the staff area
+- Their real screens and seat layouts
+- Ticket types (children, VIP), snack combos and promo codes
+- Tickets by SMS or WhatsApp
+- Separate staff accounts (who sold, refunded or admitted what), instead of one shared password

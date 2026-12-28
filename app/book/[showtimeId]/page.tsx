@@ -4,6 +4,7 @@ import SeatPicker from "@/components/SeatPicker";
 import { Poster } from "@/components/Showtimes";
 import { Header } from "@/components/SiteChrome";
 import { formatDayMonth, formatTime, formatWeekday, lagosDate, naira, nowMs, runtime } from "@/lib/format";
+import { feeSettings } from "@/lib/fees";
 import { store } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +68,7 @@ export default async function BookPage({ params }: PageProps<"/book/[showtimeId]
             <Link href="/#showtimes" className="font-medium text-white underline">See other times</Link>
           </p>
         ) : (
-          <SeatPicker showtimeId={st.id} screen={st.screen} taken={taken} price={st.price} />
+          <SeatPicker showtimeId={st.id} screen={st.screen} taken={taken} price={st.price} fees={feeSettings()} />
         )}
       </main>
     </div>

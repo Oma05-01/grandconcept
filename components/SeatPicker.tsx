@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { calcFee, type FeeSettings } from "@/lib/fees";
 import { MAX_SEATS, naira } from "@/lib/format";
 import type { Screen } from "@/lib/types";
 
-type Props = { showtimeId: string; screen: Screen; taken: string[]; price: number };
+type Props = { showtimeId: string; screen: Screen; taken: string[]; price: number; fees: FeeSettings };
 
-export default function SeatPicker({ showtimeId, screen, taken: initialTaken, price }: Props) {
+export default function SeatPicker({ showtimeId, screen, taken: initialTaken, price, fees }: Props) {
   const router = useRouter();
   const [taken, setTaken] = useState(() => new Set(initialTaken));
   const [selected, setSelected] = useState<string[]>([]);
@@ -58,7 +59,9 @@ export default function SeatPicker({ showtimeId, screen, taken: initialTaken, pr
     }
   }
 
-  const total = selected.length * price;
+  const subtotal = selected.length * price;
+  const fee = selected.length ? calcFee(subtotal, fees) : 0;
+  const total = subtotal + fee;
   const sortedSel = [...selected].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   return (
@@ -157,6 +160,7 @@ export default function SeatPicker({ showtimeId, screen, taken: initialTaken, pr
               <>
                 <p className="text-sm text-white/60">
                   {selected.length} {selected.length === 1 ? "seat" : "seats"}: {sortedSel.join(", ")}
+                  {fee > 0 && <>, incl. {naira(fee)} booking fee</>}
                 </p>
                 <p className="font-display text-3xl font-extrabold leading-none">{naira(total)}</p>
               </>

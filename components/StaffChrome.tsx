@@ -4,8 +4,10 @@ import { Wordmark } from "./SiteChrome";
 const LINKS = [
   { href: "/staff", label: "Showings" },
   { href: "/staff/checkin", label: "Check in" },
+  { href: "/staff/bookings", label: "Bookings" },
   { href: "/staff/schedule", label: "Schedule" },
   { href: "/staff/films", label: "Films" },
+  { href: "/staff/reports", label: "Reports" },
 ] as const;
 
 export function StaffHeader({ active }: { active: (typeof LINKS)[number]["href"] }) {

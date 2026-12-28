@@ -1,6 +1,6 @@
 import { DAILY_SCHEDULE, FILMS, SCREENS } from "../seed-data";
 import { HOLD_MINUTES, lagosDate, makeRef, nextDays } from "../format";
-import type { Booking, Film, FilmStatus, HoldInput, HoldResult, Screen, Showtime, ShowtimeStats, ShowtimeWithFilm, Store } from "../types";
+import type { Booking, BookingWithShow, Film, FilmStatus, HoldInput, HoldResult, Screen, Showtime, ShowtimeStats, ShowtimeWithFilm, Store } from "../types";
 
 /**
  * In-memory store used when Supabase isn't configured. Good for local demos;
@@ -12,15 +12,17 @@ interface State {
   showtimes: Map<string, Showtime>;
   bookings: Map<string, Booking>; // by ref
   seededDays: Set<string>;
+  emailed: Set<string>;
 }
 
-const g = globalThis as unknown as { __gcState2?: State };
-const state: State = (g.__gcState2 ??= {
+const g = globalThis as unknown as { __gcState3?: State };
+const state: State = (g.__gcState3 ??= {
   films: FILMS.map((f) => ({ ...f })),
   screens: SCREENS,
   showtimes: new Map(),
   bookings: new Map(),
   seededDays: new Set(),
+  emailed: new Set(),
 });
 
 /** Deterministic "sold at the box office" seats so seat maps look realistic. */
@@ -44,8 +46,8 @@ function newBooking(st: Showtime, seats: string[], fields: Partial<Booking>): Bo
   const now = new Date();
   return {
     id: crypto.randomUUID(), ref: makeRef(), showtimeId: st.id, seats, customerName: "", customerEmail: "", customerPhone: "",
-    amount: st.price * seats.length, status: "held", source: "online", expiresAt: now.toISOString(), paymentRef: null,
-    checkedInAt: null, createdAt: now.toISOString(), ...fields,
+    amount: st.price * seats.length, fee: 0, status: "held", source: "online", expiresAt: now.toISOString(), paymentRef: null,
+    checkedInAt: null, refundedAt: null, createdAt: now.toISOString(), ...fields,
   };
 }
 
@@ -123,6 +125,7 @@ export const memoryStore: Store = {
     if (clash.length) return { ok: false, error: "Some seats were just taken.", takenSeats: clash };
     const booking = newBooking(st, input.seats, {
       customerName: input.customerName, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
+      fee: Math.max(0, input.fee), amount: st.price * input.seats.length + Math.max(0, input.fee),
       expiresAt: new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString(),
     });
     state.bookings.set(booking.ref, booking);
@@ -135,7 +138,7 @@ export const memoryStore: Store = {
   async markPaid(ref, paymentRef) {
     const b = state.bookings.get(ref);
     if (!b) return null;
-    if (b.status === "paid") return b;
+    if (b.status === "paid" || b.status === "refunded") return b;
     if (b.status === "expired") {
       // Payment landed after the hold ran out: keep it only if the seats are still free.
       const taken = new Set(activeSeats(b.showtimeId, ref));
@@ -224,4 +227,62 @@ export const memoryStore: Store = {
     const f = state.films.find((x) => x.id === id);
     if (f) f.status = status;
   },
+  async getFilmById(id) {
+    return state.films.find((f) => f.id === id) ?? null;
+  },
+  async updateFilm(id, fields) {
+    const f = state.films.find((x) => x.id === id);
+    if (f) Object.assign(f, fields);
+  },
+  async searchBookings(query) {
+    ensureShowtimes();
+    expireHolds();
+    const q = query.trim().toLowerCase();
+    const digits = q.replace(/\D/g, "");
+    return [...state.bookings.values()]
+      .filter((b) => b.source === "online" || b.ref.toLowerCase().includes(q))
+      .filter((b) =>
+        b.ref.toLowerCase().includes(q) ||
+        b.customerName.toLowerCase().includes(q) ||
+        b.customerEmail.toLowerCase().includes(q) ||
+        (digits.length >= 4 && b.customerPhone.replace(/\D/g, "").includes(digits)),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 50)
+      .map(withShow);
+  },
+  async listBookingsForPeriod(fromIso, toIso) {
+    ensureShowtimes();
+    const from = Date.parse(fromIso);
+    const to = Date.parse(toIso);
+    return [...state.bookings.values()]
+      .filter((b) => b.status === "paid" || b.status === "refunded")
+      .filter((b) => {
+        const st = state.showtimes.get(b.showtimeId);
+        const t = st ? Date.parse(st.startsAt) : NaN;
+        return t >= from && t < to;
+      })
+      .map(withShow)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  },
+  async markRefunded(ref, refundRef) {
+    const b = state.bookings.get(ref);
+    if (!b || b.status !== "paid") return null;
+    b.status = "refunded";
+    b.refundedAt = new Date().toISOString();
+    b.paymentRef = b.paymentRef ? `${b.paymentRef} / ${refundRef}` : refundRef;
+    return b;
+  },
+  async claimTicketEmail(ref) {
+    if (state.emailed.has(ref)) return false;
+    state.emailed.add(ref);
+    return true;
+  },
 };
+
+function withShow(b: Booking): BookingWithShow {
+  const st = state.showtimes.get(b.showtimeId);
+  const film = st ? state.films.find((f) => f.id === st.filmId) : undefined;
+  const screen = st ? state.screens.find((x) => x.id === st.screenId) : undefined;
+  return { ...b, filmTitle: film?.title ?? "Unknown film", startsAt: st?.startsAt ?? b.createdAt, screenName: screen?.name ?? "" };
+}

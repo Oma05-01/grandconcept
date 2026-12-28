@@ -1,3 +1,4 @@
+import { calcFee, feeSettings } from "@/lib/fees";
 import { MAX_SEATS } from "@/lib/format";
 import { store } from "@/lib/store";
 
@@ -25,7 +26,8 @@ export async function POST(req: Request) {
   const valid = new Set(st.screen.rows.flatMap((r) => Array.from({ length: st.screen.seatsPerRow }, (_, i) => `${r}${i + 1}`)));
   if (seats.some((s) => !valid.has(s))) return Response.json({ error: "One of those seats doesn't exist." }, { status: 400 });
 
-  const result = await store.holdSeats({ showtimeId, seats, customerName, customerEmail, customerPhone });
+  const fee = calcFee(st.price * seats.length, feeSettings());
+  const result = await store.holdSeats({ showtimeId, seats, fee, customerName, customerEmail, customerPhone });
   if (!result.ok) return Response.json({ error: result.error, takenSeats: result.takenSeats }, { status: 409 });
   return Response.json({ ref: result.booking.ref, expiresAt: result.booking.expiresAt });
 }

@@ -4,6 +4,7 @@ import { Footer, Header, VENUE } from "@/components/SiteChrome";
 import { formatDayLong, formatTime, naira } from "@/lib/format";
 import { store } from "@/lib/store";
 import { ticketQrSvg } from "@/lib/ticket";
+import { emailConfigured } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your ticket — Grand Cinemas Lekki" };
@@ -25,7 +26,10 @@ export default async function TicketPage({ params }: PageProps<"/ticket/[ref]">)
       <main className="mx-auto w-full max-w-md flex-1 px-5 pb-16">
         <h1 className="font-display text-4xl font-extrabold tracking-tight">You&apos;re booked</h1>
         <p className="mt-2 text-muted">
-          Show this QR code at the door. Take a screenshot or keep this page open, since it&apos;s your ticket.
+          Show this QR code at the door.{" "}
+          {emailConfigured() && booking.source === "online"
+            ? <>We&apos;ve also emailed it to <span className="text-ink">{booking.customerEmail}</span>.</>
+            : <>Take a screenshot or keep this page open, since it&apos;s your ticket.</>}
         </p>
 
         <article className="mt-6 overflow-hidden rounded-2xl bg-card shadow-[0_1px_0_var(--color-line),0_20px_40px_-24px_rgba(29,20,38,0.35)]" aria-label="Ticket">

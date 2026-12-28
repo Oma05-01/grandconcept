@@ -25,3 +25,19 @@ export async function verifyTransaction(transactionId: string | number): Promise
 export function paymentMatches(tx: FlwTransaction | null, ref: string, amount: number): boolean {
   return !!tx && tx.status === "successful" && tx.tx_ref === ref && tx.currency === "NGN" && tx.amount >= amount;
 }
+
+/**
+ * Ask Flutterwave to refund a transaction in full. Refunds come out of the
+ * merchant's Flutterwave balance and can take several working days to reach the customer.
+ */
+export async function refundTransaction(transactionId: string, comment: string): Promise<{ ok: true; refundId: string } | { ok: false; error: string }> {
+  const res = await fetch(`https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/refund`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.FLW_SECRET_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ comments: comment.slice(0, 120) }),
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => null);
+  if (res.ok && json?.status === "success" && json.data) return { ok: true, refundId: String(json.data.id ?? json.data.flw_ref ?? "") };
+  return { ok: false, error: json?.message || `Flutterwave returned ${res.status}` };
+}

@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { sendTicketEmailOnce } from "@/lib/email";
 import { flutterwaveConfigured, paymentMatches, verifyTransaction } from "@/lib/flutterwave";
 import { store } from "@/lib/store";
 
@@ -16,5 +18,6 @@ export async function POST(req: Request) {
     return Response.json({ error: "We couldn't confirm this payment with Flutterwave." }, { status: 402 });
   }
   const updated = await store.markPaid(booking.ref, `FLW-${tx!.id}`);
+  if (updated?.status === "paid") after(() => sendTicketEmailOnce(updated));
   return Response.json({ status: updated?.status ?? "unknown" });
 }

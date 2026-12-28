@@ -113,6 +113,9 @@ export default function CheckoutClient({ booking, description, flutterwavePublic
       )}
 
       {error && <p role="alert" className="mt-4 rounded-md bg-magenta/20 px-4 py-3 text-sm">{error}</p>}
+      <p className="mt-6 text-center text-xs text-white/50">
+        By paying you agree to the <a href="/terms" target="_blank" className="underline hover:text-white">ticket terms</a>.
+      </p>
       <p className="mt-8 text-center text-xs text-white/40">Booking reference {booking.ref}</p>
     </div>
   );

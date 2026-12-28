@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { sendTicketEmailOnce } from "@/lib/email";
 import { paymentMatches, verifyTransaction } from "@/lib/flutterwave";
 import { store } from "@/lib/store";
 
@@ -19,6 +21,9 @@ export async function POST(req: Request) {
 
   // Re-check with Flutterwave rather than trusting the webhook body.
   const tx = await verifyTransaction(data.id);
-  if (paymentMatches(tx, booking.ref, booking.amount)) await store.markPaid(booking.ref, `FLW-${tx!.id}`);
+  if (paymentMatches(tx, booking.ref, booking.amount)) {
+    const updated = await store.markPaid(booking.ref, `FLW-${tx!.id}`);
+    if (updated?.status === "paid") after(() => sendTicketEmailOnce(updated));
+  }
   return new Response("OK", { status: 200 });
 }

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { HOLD_MINUTES, makeRef } from "../format";
-import type { Booking, Film, HoldResult, Screen, Showtime, ShowtimeStats, Store } from "../types";
+import type { Booking, BookingWithShow, Film, HoldResult, Screen, Showtime, ShowtimeStats, Store } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -24,8 +24,14 @@ const toScreen = (r: any): Screen => ({ id: r.id, name: r.name, rows: r.rows, se
 const toShowtime = (r: any): Showtime => ({ id: r.id, filmId: r.film_id, screenId: r.screen_id, startsAt: r.starts_at, price: r.price });
 const toBooking = (r: any): Booking => ({
   id: r.id, ref: r.ref, showtimeId: r.showtime_id, seats: r.seats, customerName: r.customer_name, customerEmail: r.customer_email,
-  customerPhone: r.customer_phone, amount: r.amount, status: r.status, source: r.source ?? "online", expiresAt: r.expires_at, paymentRef: r.payment_ref,
-  checkedInAt: r.checked_in_at, createdAt: r.created_at,
+  customerPhone: r.customer_phone, amount: r.amount, fee: r.fee ?? 0, status: r.status, source: r.source ?? "online", expiresAt: r.expires_at, paymentRef: r.payment_ref,
+  checkedInAt: r.checked_in_at, refundedAt: r.refunded_at ?? null, createdAt: r.created_at,
+});
+const toBookingWithShow = (r: any): BookingWithShow => ({
+  ...toBooking(r),
+  filmTitle: r.showtimes?.films?.title ?? "Unknown film",
+  startsAt: r.showtimes?.starts_at ?? r.created_at,
+  screenName: r.showtimes?.screens?.name ?? "",
 });
 
 function check(res: { data: any; error: any }): any {
@@ -85,6 +91,7 @@ export const supabaseStore: Store = {
       .map((r) => r.seat_label);
   },
   async holdSeats(input) {
+    const fee = Math.max(0, Math.round(input.fee));
     const { data, error } = await db().rpc("hold_seats", {
       p_showtime_id: input.showtimeId,
       p_seats: input.seats,
@@ -93,6 +100,8 @@ export const supabaseStore: Store = {
       p_email: input.customerEmail,
       p_phone: input.customerPhone,
       p_hold_minutes: HOLD_MINUTES,
+      // Only sent when a fee is set, so bookings keep working on a database without 003_refunds_fees_email.sql.
+      ...(fee > 0 ? { p_fee: fee } : {}),
     });
     return seatResult(data, error);
   },
@@ -202,5 +211,72 @@ export const supabaseStore: Store = {
   async setFilmStatus(id, status) {
     if (!isUuid(id)) return;
     check(await db().from("films").update({ status }).eq("id", id));
+  },
+  async getFilmById(id) {
+    if (!isUuid(id)) return null;
+    const r = check(await db().from("films").select("*").eq("id", id).maybeSingle());
+    return r ? toFilm(r) : null;
+  },
+  async updateFilm(id, f) {
+    if (!isUuid(id)) return;
+    check(
+      await db().from("films").update({
+        title: f.title, genre: f.genre, synopsis: f.synopsis, rating: f.rating, runtime_mins: f.runtimeMins,
+        poster_url: f.posterUrl, trailer_url: f.trailerUrl, status: f.status, release_date: f.releaseDate,
+      }).eq("id", id),
+    );
+  },
+  async searchBookings(query) {
+    // Strip characters that have meaning in PostgREST filters.
+    const q = query.trim().replace(/[,()%*\\]/g, " ").trim().slice(0, 60);
+    if (q.length < 2) return [];
+    const like = `%${q}%`;
+    const digits = q.replace(/\D/g, "");
+    const ors = [`ref.ilike.${like}`, `customer_name.ilike.${like}`, `customer_email.ilike.${like}`];
+    if (digits.length >= 4) ors.push(`customer_phone.ilike.%${digits}%`);
+    const rows = rowsOf(
+      await db()
+        .from("bookings")
+        .select("*, showtimes(starts_at, films(title), screens(name))")
+        .or(ors.join(","))
+        .in("status", ["paid", "held", "cancelled", "refunded"])
+        .order("created_at", { ascending: false })
+        .limit(50),
+    );
+    return rows.map(toBookingWithShow);
+  },
+  async listBookingsForPeriod(fromIso, toIso) {
+    const out: BookingWithShow[] = [];
+    for (let page = 0; page < 20; page++) {
+      const rows = rowsOf(
+        await db()
+          .from("bookings")
+          .select("*, showtimes!inner(starts_at, films(title), screens(name))")
+          .gte("showtimes.starts_at", fromIso)
+          .lt("showtimes.starts_at", toIso)
+          .in("status", ["paid", "refunded"])
+          .order("created_at")
+          .range(page * 1000, page * 1000 + 999),
+      );
+      out.push(...rows.map(toBookingWithShow));
+      if (rows.length < 1000) break;
+    }
+    return out.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  },
+  async markRefunded(ref, refundRef) {
+    const { data, error } = await db().rpc("refund_booking", { p_ref: ref, p_refund_ref: refundRef });
+    if (error) throw new Error(error.message);
+    return data && data.id ? toBooking(data) : null;
+  },
+  async claimTicketEmail(ref) {
+    const { data, error } = await db()
+      .from("bookings")
+      .update({ email_sent_at: new Date().toISOString() })
+      .eq("ref", ref)
+      .is("email_sent_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return !!data;
   },
 };
